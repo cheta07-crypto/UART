@@ -95,12 +95,7 @@ Expected `tx` sequence after `start` is asserted:
 6. Verify output on a PC using a serial terminal (PuTTY / Tera Term)
 7. Optional: parity bit and configurable stop bits
 
-## Target hardware
 
-- FPGA: AMD/Xilinx Spartan-7
-- Board: _add your board name here_
-- System clock: _add clock frequency here_
-- Tool: Vivado _(add version)_
 
 ## Author
 
