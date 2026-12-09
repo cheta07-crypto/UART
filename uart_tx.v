@@ -1,71 +1,87 @@
 module uart_tx(
-input clk,
-input reset,
-input [7:0] data,
-input start,
-output reg tx
+    input  wire       clk,
+    input  wire       reset,
+    input  wire [7:0] data,
+    input  wire       send,
+    output reg        tx,
+    output wire       busy
 );
-parameter IDLE = 0,star=1,s0=2,s1=3,s2=4,s3=5,s4=6,s5=7,s6=8,s7=9,stop=10;
-reg [3:0] state,next_state;
-always@(*) begin
-tx = 1'b1;
-case(state) 
-IDLE: next_state = start ? star : IDLE;
+    parameter IDLE  = 2'd0,
+              START = 2'd1,
+              DATA  = 2'd2,
+              STOP  = 2'd3;
 
-star: begin
-           tx = 1'b0;
-           next_state = s0;
-      end
-      
- s0: begin
-          tx = data[0];
-          next_state = s1;
-     end
-     
-     s1: begin
-          tx = data[1];
-          next_state = s2;
-     end
-     
-     s2: begin
-          tx = data[2];
-          next_state = s3;
-     end
-     
-     s3: begin
-          tx = data[3];
-          next_state = s4;
-     end
-     
-     s4: begin
-          tx = data[4];
-          next_state = s5;
-     end
-     
-     s5: begin
-          tx = data[5];
-          next_state = s6;
-     end
-     
-     s6: begin
-          tx = data[6];
-          next_state = s7;
-     end
-     
-     s7: begin
-          tx = data[7];
-          next_state = stop;
-     end
-     
-     stop: begin
-     tx = 1'b1;
-     next_state = start ? star : IDLE;
-     end
-     endcase
-end
+    reg [7:0]  data_reg;
+    reg [13:0] count;
+    reg [2:0]  count2;
+    reg [1:0]  state, next_state;
 
-always@(posedge clk) begin
-if (reset) state <= IDLE;
-else state <= next_state;
+    wire baud_tick = (count == 14'd10416); // 100 MHz / 9600 = 10417 clocks
+    assign busy    = (state != IDLE);
+    
+    
+// baud-tick generator
+   always@(posedge clk) begin
+   if(reset || state == IDLE || baud_tick) count <= 0;
+   else count <= count + 1'b1;
+   end
+   
+   
+   // 3-bit counter for DATA state
+  always @(posedge clk) begin
+    if (reset || state != DATA)
+        count2 <= 3'd0;
+    else if (baud_tick) begin
+        if (count2 == 3'd7)
+            count2 <= 3'd0;
+        else
+            count2 <= count2 + 1'b1;
+    end
 end
+   
+   
+   // storing data
+  always @(posedge clk) begin
+    if (reset)
+        data_reg <= 8'd0;
+    else if ((state == IDLE || (state == STOP && baud_tick)) && send)
+        data_reg <= data;
+end
+   
+   // Combinational logic
+   always@(*) begin
+   next_state = state;
+   tx = 1'b1;
+   case(state) 
+   IDLE: begin
+               if(send) next_state = START;
+               else next_state = IDLE;
+         end
+   START: begin
+                tx = 1'b0;
+                if(baud_tick) next_state = DATA;
+                else next_state = START;
+          end
+   DATA: begin
+                tx = data_reg[count2];
+                if(baud_tick && count2 == 3'd7) next_state = STOP;
+                else next_state = DATA;
+         end
+   STOP: begin
+                tx = 1'b1;
+                if(baud_tick) next_state = send ? START : IDLE;
+                else next_state = STOP;
+         end
+   default: next_state = IDLE;
+   endcase
+   end
+   
+   
+   //Sequential Logic
+   always@(posedge clk) begin
+   if(reset) state <= IDLE;
+   else state <= next_state;
+   end
+   
+   
 endmodule
